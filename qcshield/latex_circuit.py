@@ -1,16 +1,4 @@
-"""quantikz emitter for the QCShield circuits.
 
-The manuscript already loads the ``quantikz`` package, so the fragments written
-here drop straight into the ``.tex``, replacing circuit diagrams that were
-previously screenshots of ``qml.draw_mpl`` output at an inconsistent qubit count;
-these are generated from the same tape that ``circuit_stats`` counts, so a
-figure and its table can no longer disagree.
-
-Layout: operations are packed into *moments* -- an operation goes into the
-earliest column in which every wire it touches is still free.  That is the same
-notion of parallelism as the DAG depth reported by ``circuit_stats``, so the
-number of columns equals the reported depth.
-"""
 
 from __future__ import annotations
 
@@ -107,18 +95,14 @@ def _render_cell(op, wire: int, show_angles: bool) -> Optional[str]:
             return rf"\swap{{{b - a}}}"
         return r"\targX{}"
 
-    # Generic multi-wire block (IsingXX/IsingYY/templates): one box spanning
-    # contiguous wires, anchored on the topmost.
+  
     lo, hi = min(ws), max(ws)
     label = name.replace("_", r"\_")
     if show_angles and op.parameters:
         label = f"{label}({_fmt_angle(op)})"
     if hi - lo + 1 == len(ws):
         return rf"\gate[{hi - lo + 1}]{{{label}}}" if wire == lo else None
-    # Non-contiguous wires (e.g. the ring-closing IsingXX on wires 3,0) cannot
-    # be drawn as one spanning box in quantikz.  Label each cell with the wire
-    # pair so the reader can see the two halves belong to the same gate rather
-    # than reading them as two independent single-qubit gates.
+
     if wire not in ws:
         return None
     pair = ",".join(str(w) for w in ws)
@@ -159,11 +143,7 @@ def to_quantikz(tape, n_wires: int, max_moments: Optional[int] = None,
 
 def circuit_figure(cfg: Config, embedding: str, layer: str, level: str = "template",
                    max_moments: Optional[int] = None, show_angles: bool = False) -> str:
-    """quantikz source for one configuration.
-
-    ``level`` is ``'template'`` (templates as opaque boxes -- readable) or
-    ``'decomposed'`` (unrolled to native gates -- what the gate counts refer to).
-    """
+   
     tape = build_tape(cfg, embedding, layer)
     if level == "decomposed":
         tape = decompose_tape(tape)
@@ -202,18 +182,7 @@ _STANDALONE_PREAMBLE = r"""\documentclass[border=6pt]{standalone}
 
 def compile_circuit_pdfs(cfg: Config, tex_dir: Path, out_dir: Path,
                          levels: tuple = ("template",), timeout: int = 60) -> int:
-    """Compile quantikz ``.tex`` fragments (from :func:`write_all_circuits`) into
-    standalone circuit-diagram PDFs -- the "circuit unwrapping" interpretability
-    figures. Requires ``pdflatex`` and the ``quantikz`` package on ``PATH``;
-    silently returns 0 (does not raise) if ``pdflatex`` is unavailable, since
-    circuit-diagram PDFs are a visualisation nicety, not something the numeric
-    pipeline depends on.
 
-    ``levels`` defaults to ``("template",)`` only: the decomposed QCSL circuits
-    run 340-380 gates deep and render as an unreadable wall of gates at that
-    detail, while the template-level diagrams (the same view Figure 8/9 used)
-    stay legible. Pass ``("template", "decomposed")`` for both.
-    """
     import shutil
     import subprocess
     import tempfile
