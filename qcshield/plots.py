@@ -1,31 +1,3 @@
-"""Figure generation (Phase 6).
-
-Every figure is written to the exact path ``QCShield_Elsevier_V2.tex`` already
-references, so the regenerated files drop in place and no ``\\includegraphics``
-line has to change. The manuscript bakes a timestamp into most filenames; it is
-pinned as :data:`qcshield.config.FIGURE_TAG` rather than regenerated per run.
-
-Note the manuscript is inconsistent about the dataset separator -- centralized
-figures use ``UNSW-NB15`` and federated ones ``UNSW_NB15``. Both spellings are
-reproduced exactly as they appear in the ``.tex``.
-
-Dimensions and layout: ``figsize=(32,12)``/``dpi=250`` for
-``learning_curves``/``evaluation_metrics`` (1x3 subplots each), ``dpi=300``/
-``figsize=(20,6)`` for the federated client-vs-global panel (1x3: Accuracy,
-F1, Loss), and ``config["plot_size"]=(15,5)`` per subplot for the circuit
-gate-count bar charts. The confusion matrix uses ``cmap='tab10'`` directly
-with annotated raw counts -- tab10's qualitative hues are fine here because
-the printed number, not color intensity, carries the value; every other plot
-uses tab10/tab20 as a qualitative palette, switching to tab20 automatically
-past 10 categories via :func:`qcshield.style.palette` (Edge-IIoTSet's 15
-classes, the 12-model comparison chart).
-
-**PDF text stays selectable** -- ``pdf.fonttype = 42`` embeds TrueType
-outlines instead of matplotlib's default Type 3 fonts, which several viewers
-and ``pdftotext`` fail to extract cleanly.
-
-No correlation-matrix plot is produced anywhere in this module.
-"""
 
 from __future__ import annotations
 
@@ -70,15 +42,7 @@ _LATEX_SPECIAL = {"&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#",
 
 
 def _latex_escape(s: str) -> str:
-    """Escape LaTeX-special characters in a raw data value used as plot text.
-
-    The ``pgf`` backend (see module docstring) renders every piece of text
-    through a real TeX engine, so a raw ``&`` in a class name (e.g. X-IIoTID's
-    ``"C&C"``) is a LaTeX alignment-tab character, not a literal ampersand,
-    and aborts the whole figure. Class names come straight from the dataset
-    and are the only plot text not already written by this module, so this
-    is applied specifically to them rather than globally.
-    """
+   
     return "".join(_LATEX_SPECIAL.get(ch, ch) for ch in str(s))
 
 
@@ -92,15 +56,7 @@ def _escape_all(names: Sequence[str]) -> List[str]:
 
 def learning_curves(history: dict, dataset: str, template: str,
                     fig_dir: Path = None, tag: str = FIGURE_TAG) -> Path:
-    """``learning_curves_{dataset}_{template}[_{tag}].pdf`` -- 1x3, (32,12), dpi=250.
-
-    The template/dataset name lives in each panel's own title -- there is no
-    separate suptitle -- and no box_aspect is pinned, so panels keep
-    whatever shape (32,12)/tight_layout naturally gives them. Styled via
-    :data:`style.LC_RCPARAMS`, a dedicated rc_context scoped to this
-    function only, so changes to evaluation_metrics'/model_comparison's
-    shared TITLE_SIZE/LABEL_SIZE/GRID_ALPHA/... constants can't affect it.
-    """
+   
     style.apply_style()
     fig_dir = Path(fig_dir or FIGURE_DIR)
     with plt.rc_context(style.LC_RCPARAMS):
@@ -132,19 +88,7 @@ def evaluation_metrics(confusion: Sequence[Sequence[int]], per_class_f1: Sequenc
                        class_names: Sequence[str], dataset: str, template: str,
                        fig_dir: Path = None, tag: str = FIGURE_TAG,
                        roc_curves: dict = None, pr_curves: dict = None) -> Path:
-    """``evaluation_metrics_{dataset}_{template}[_{tag}].pdf`` -- 1x3, (32,12), dpi=250.
-
-    Confusion matrix (raw counts, ``cmap='tab10'``, fixed 14pt annotations),
-    per-class ROC and precision-recall with per-class AUC/AP in the legend,
-    micro/macro-average curves overlaid as dotted lines. Same
-    ``config["figure_size_large"]``/``config["dpi"]`` as ``learning_curves``,
-    equal 1x3 subplots, ``loc='best'`` legends, ``tight_layout()`` -- no
-    per-class-count dynamic sizing.
-
-    Falls back to a confusion-matrix + per-class-F1 layout when
-    ``roc_curves``/``pr_curves`` are not supplied (result JSONs written before
-    that field existed).
-    """
+ 
     style.apply_eval_style()
     fig_dir = Path(fig_dir or FIGURE_DIR)
     n = len(class_names)
@@ -152,14 +96,7 @@ def evaluation_metrics(confusion: Sequence[Sequence[int]], per_class_f1: Sequenc
     cm = np.asarray(confusion, dtype=int)
     have_curves = roc_curves is not None and pr_curves is not None
 
-    # EVAL_FIGSIZE is wide so 3 equal-width square panels print at ~30%
-    # page-width each once embedded; fs rescales every explicit font/linewidth
-    # in this function so the printed (post-embed) size stays correct at that
-    # canvas size. apply_eval_style()'s own rcParams-driven sizes
-    # (axes.titlesize/labelsize/ticklabelsize/legend.fontsize/font.size/
-    # lines.linewidth/axes.linewidth) are rescaled the same way via
-    # rc_context so panel titles, axis labels, and ROC/PR tick numbers scale
-    # too, without touching the global style constants other plots share.
+  
     fs = style.EVAL_FONT_SCALE
     scaled_rc = {k: plt.rcParams[k] * fs for k in (
         "font.size", "axes.titlesize", "axes.labelsize", "legend.fontsize",
@@ -176,23 +113,7 @@ def _evaluation_metrics_impl(cm, per_class_f1, class_names, dataset, template,
     fig, (ax1, ax2, ax3) = plt.subplots(
         1, 3, figsize=style.EVAL_FIGSIZE, dpi=style.EVAL_DPI,
         gridspec_kw={"width_ratios": [1, 1, 1]})   # equal slots: all three panels print at the same page-width share, confusion matrix included
-    # The (model, dataset) context is added as a fig.text() near the end of
-    # this function, after tight_layout: a suptitle present when tight_layout
-    # runs makes it reserve a large fixed block above the axes regardless of
-    # the suptitle's own fontsize or any rect passed to it, and tight_layout
-    # leaves a layout engine attached that re-applies (and re-reserves that
-    # same block) at save time even if the suptitle is only added afterward,
-    # unless that engine is detached.
-
-    # Cell-annotation and tick-label size scale down past 10 classes: at a
-    # fixed panel width, n x n cells each get proportionally less room as n
-    # grows, and ANNOT_SIZE/TICK_SIZE sized for n<=10 (UNSW-NB15, X-IIoTID)
-    # fully overlapped into an unreadable blur at Edge-IIoTSet's n=15.
-    # Absolute pixel-space targets, not scaled relative to style.ANNOT_SIZE/
-    # TICK_SIZE: this geometry (how much room an n x n confusion matrix has
-    # per cell/tick at EVAL_FIGSIZE) is independent of those two constants,
-    # so a formula relative to them would under-shoot the visually-confirmed
-    # legible absolute sizes this is tuned to produce.
+   
     cm_annot_fs = (style.ANNOT_SIZE if n <= 10 else max(8, round(140 / n))) * fs
     cm_tick_fs = (style.TICK_SIZE if n <= 10 else max(9, round(160 / n))) * fs
 
@@ -207,20 +128,10 @@ def _evaluation_metrics_impl(cm, per_class_f1, class_names, dataset, template,
     ax1.set_xlabel("Predicted Label"); ax1.set_ylabel("True Label")
     ax1.set_title("Confusion Matrix")
     ax1.grid(False)
-    # imshow's default aspect='equal' already squares the *data* (n x n
-    # cells), but, per the same lesson as learning_curves' box_aspect fix,
-    # that is not automatically the same as the *axes box* staying square
-    # once tight_layout and the width_ratios above divide up the figure --
-    # pin it explicitly rather than rely on imshow's default interacting
-    # correctly with the rest of the layout.
+  
     ax1.set_box_aspect(1.0)
 
-    # ROC and PR share the same class->color mapping, so one legend entry per
-    # class covers both panels (AUC from ROC, AP from PR) -- this halves the
-    # legend's entry count versus a separate one per panel, which at n>8
-    # classes was tall/wide enough to overflow its axes even after font and
-    # column-count tuning (there is only so much a 17-row legend can shrink
-    # to before the text itself stops being legible).
+  
     lw = style.LINE_WIDTH * fs
     legend_handles, legend_labels = [], []
     if have_curves:
@@ -249,10 +160,7 @@ def _evaluation_metrics_impl(cm, per_class_f1, class_names, dataset, template,
     ax2.set_xlabel("False Positive Rate"); ax2.set_ylabel("True Positive Rate")
     ax2.set_title("ROC Curves")
     ax2.grid(True, alpha=style.GRID_ALPHA)
-    # Square axes is the standard ROC/PR convention (both axes span the same
-    # 0-1 range); pinned explicitly rather than left to whatever shape
-    # tight_layout happens to give a 1x3 subplot with unequal width_ratios --
-    # the same box_aspect-vs-figsize distinction behind the learning_curves fix.
+  
     ax2.set_box_aspect(1.0)
 
     ax3.set_xlim(0, 1); ax3.set_ylim(0, 1.05)
@@ -261,27 +169,17 @@ def _evaluation_metrics_impl(cm, per_class_f1, class_names, dataset, template,
     ax3.grid(True, alpha=style.GRID_ALPHA)
     ax3.set_box_aspect(1.0)
 
-    # Legend placed above the panels (between the suptitle and the panel
-    # titles), not below: the top margin already has to exist for the
-    # suptitle regardless, so folding the legend into it is more compact
-    # than giving it its own dedicated bottom margin. ncol/legend_fs/n_rows
-    # need to be known before tight_layout runs, since they decide how much
-    # top rect to reserve.
+  
     fig_h_pt = style.EVAL_FIGSIZE[1] * 72
     if legend_handles:
-        # Spreads a 17-entry legend (Edge-IIoTSet's worst case) into few
-        # enough rows to stay legible, scaled by how many entries there are.
+    
         ncol = max(2, min(5, -(-len(legend_handles) // 4)))
         legend_fs = (style.LEGEND_SIZE if len(legend_handles) <= 8 else max(13, style.LEGEND_SIZE - 4)) * fs
         n_rows = -(-len(legend_handles) // ncol)
     else:
         ncol = legend_fs = n_rows = 0
 
-    # All in points, not a bare figure-height fraction: a fraction tuned
-    # against one EVAL_FIGSIZE would silently break if that figure height
-    # ever changes for an unrelated reason. Scaled by fs along with the text
-    # itself so the vertical room reserved for the suptitle/legend text
-    # grows with it instead of under-shooting.
+  
     suptitle_pt = 30.0 * fs          # suptitle text + its own padding from the page's top edge
     gap_after_suptitle_pt = 20.0 * fs
     legend_block_pt = (20.0 + 21.0 * n_rows) * fs   # same per-row cost as the old bottom placement
@@ -290,16 +188,7 @@ def _evaluation_metrics_impl(cm, per_class_f1, class_names, dataset, template,
     rect_top = 1.0 - top_reserved_pt / fig_h_pt
 
     fig.tight_layout(rect=(0, 0, 1, rect_top))
-    # Equal-width panels (width_ratios=[1,1,1] above) only reach ~30% of the
-    # embedded page width each if the margins NOT spent on the panels
-    # themselves -- the inter-panel gap and the right edge -- are trimmed to
-    # a minimum; tight_layout's own defaults there are generous enough to
-    # cost several percentage points of page width per panel. The left
-    # margin is deliberately left to tight_layout's own computation (not
-    # touched here): it is driven by the confusion matrix's rotated
-    # class-name tick labels, whose length varies by dataset (10 classes for
-    # UNSW-NB15/X-IIoTID, 15 for Edge-IIoTSet), so a fixed value here would
-    # either clip Edge-IIoTSet's labels or waste space on the other two.
+ 
     fig.subplots_adjust(wspace=0.02, right=0.995)
     fig.set_layout_engine(None)   # freeze this layout -- see learning_curves for why
 
@@ -372,9 +261,7 @@ def model_comparison(agg, dataset: str, fig_dir: Path = None,
     acc_err = (df["accuracy_std"] * 100).fillna(0)
     bars = ax0.bar(x, acc, yerr=acc_err, color=colors[0], capsize=4, label="Test Accuracy (%)")
     top0 = _label_bars(ax0, bars, acc, acc_err)
-    # Headroom past the tallest bar+error+label stack so the top label
-    # clears the top spine instead of touching or crossing it, rather than
-    # leaving ylim at matplotlib's tight default around the data.
+  
     ax0.set_ylim(top=top0 * 1.12)
     ax0.set_ylabel("Accuracy (%)")
     ax0.set_title(f"Model comparison: Accuracy ({dataset})")
@@ -406,13 +293,7 @@ def model_comparison(agg, dataset: str, fig_dir: Path = None,
     ax2.set_ylim(top=top2 * 1.12)
     ax2.set_ylabel("Training Time (s)")
     ax2.set_title(f"Model comparison: Training time ({dataset})")
-    # Models are ordered by macro-F1, not training time, so the slowest
-    # configuration (whose label needs the most headroom) can land anywhere
-    # along the x-axis -- a fixed corner collided with it on Edge-IIoTSet
-    # (tallest bar 2nd from the left) after "fixing" the exact same collision
-    # on X-IIoTID (tallest bar in the middle-right) by hardcoding the other
-    # corner. Picking the corner on the opposite side from the tallest bar
-    # is robust to this across every dataset's grid rather than a guess.
+ 
     slow_idx = int(np.argmax(tt.to_numpy()))
     ax2.legend(loc="upper left" if slow_idx >= n / 2 else "upper right")
     _bold_qcsl(ax2)
@@ -443,9 +324,7 @@ def _op_count_bars(ax, op_counts: Dict[str, int], hatch: str, title: str,
     for bar, count in zip(bars, counts):
         ax.text(bar.get_x() + bar.get_width() / 2, count + max(counts) * 0.03,
                 str(count), ha="center", va="bottom", fontsize=label_fontsize)
-    # Headroom above the tallest bar's count label, same reasoning as
-    # model_comparison's bar-top fix: without it the label on the tallest
-    # bar in a subplot can touch its own title above.
+  
     ax.set_ylim(top=max(counts) * 1.15)
     ax.grid(True, alpha=0.5)
     ax.set_axisbelow(True)
@@ -520,11 +399,7 @@ def operation_distribution_grid(stats_rows, dataset: str, fig_dir: Path = None,
         missing = [k for k in order if k not in by_key]
         raise ValueError(f"missing circuit_stats rows for {missing}")
 
-    # This figure is embedded at 0.79\textwidth (~5.9in) in the manuscript,
-    # same scale-down concern as learning_curves/evaluation_metrics -- too
-    # wide a native canvas crushes _op_count_bars' already modest 14-18pt
-    # fonts down to illegible sizes once shrunk to embed width. (16,9) keeps
-    # the same embed-width shrink factor used elsewhere in this module.
+
     fig, axes = plt.subplots(2, 4, figsize=(16, 9), dpi=style.EVAL_DPI)
     for ax, row in zip(axes.flat, rows):
         hatch = "//" if row.layer == "QCSL" else "\\\\"
@@ -617,16 +492,7 @@ def roundwise_scores(results: Iterable, partition: str, dataset: str,
             ax.set_xlabel("Federated round"); ax.set_ylabel(label)
     for ax in axes:
         ax.legend(fontsize=18)
-    # Title added as fig.text() after tight_layout(), with the layout engine
-    # then detached -- tight_layout() leaves a layout engine attached that
-    # re-applies (and re-reserves a large, fixed block for any suptitle
-    # already present) at save time, which would otherwise override any
-    # rect passed here.
-    # This plot has no per-panel title row (just axis labels), so its axes
-    # naturally fill almost the whole figure (measured: axes top at
-    # y~=0.97) -- unlike learning_curves/evaluation_metrics, an explicit
-    # rect is needed here to actually carve out room for the title, since
-    # there's no title-row margin tight_layout would otherwise leave.
+
     fig.tight_layout(rect=(0, 0, 1, 0.85))
     fig.set_layout_engine(None)
     fig.text(0.5, 0.86, f"Round-wise global scores -- {partition} -- {dataset}",
